@@ -203,7 +203,7 @@ export default function VoiceAid() {
   const guestId = typeof window !== "undefined" ? (localStorage.getItem("wally_guest_id") ?? undefined) : undefined;
   const { track } = useAnalytics(guestId);
 
-  const { speak: ttsSpeak, stop: ttsStop, speaking } = useTTS();
+  const { speak: ttsSpeak, stop: ttsStop, speaking, voiceSource } = useTTS();
   const [view, setView] = useState<"home" | "type" | "category" | "medical-id">("home");
   const [speaking911, setSpeaking911] = useState(false);
   const [activeSituation, setActiveSituation] = useState<string | null>(null);
@@ -300,10 +300,10 @@ export default function VoiceAid() {
     <div className="bg-card border border-border rounded-2xl p-4 space-y-3">
       <div className="flex items-center gap-2">
         <Volume2 size={14} className="text-brass" />
-        <span className="text-sm font-medium text-foreground">Voice: Adam (ElevenLabs AI)</span>
+        <span className="text-sm font-medium text-foreground">Voice: Wally · Brian (ElevenLabs)</span>
         <span className="ml-auto text-xs text-muted-foreground">Powered by ElevenLabs</span>
       </div>
-      <p className="text-xs text-muted-foreground">A warm, natural American voice speaks your phrases. Voice upgrade coming soon.</p>
+      <p className="text-xs text-muted-foreground">Brian is the same online voice used in Notepad. If he is unavailable, your phone’s backup voice can still speak, but sounds different.</p>
     </div>
   );
 
@@ -516,6 +516,7 @@ export default function VoiceAid() {
             </button>
           )}
           <p className="text-xs text-muted-foreground text-center font-mono -mt-2">Tap above — Wally reads your full medical situation aloud to the dispatcher</p>
+          <p role="status" aria-live="polite" className="text-center text-sm text-muted-foreground">{voiceSource === "device" ? "Phone backup voice · sounds different from Brian" : "Wally · Brian — same online voice as Notepad"}</p>
 
           {/* Medical ID Card */}
           <div className="bg-card border-2 border-brass/40 rounded-2xl overflow-hidden shadow-lg">

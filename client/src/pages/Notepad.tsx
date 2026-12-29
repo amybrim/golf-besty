@@ -577,6 +577,17 @@ export default function Notepad() {
                 some device voices also need internet.
               </p>
             </div>
+            <button
+              className="rounded-xl border border-border bg-white px-4 py-3 text-sm font-bold"
+              onClick={() => {
+                voice.stop();
+                updatePreferences({ voice: "wally", rate: 1 });
+                usage("voice_wally");
+                toast("Matched Wally’s Brian voice and normal speed.");
+              }}
+            >
+              Match Wally’s voice
+            </button>
             <label className="block text-sm font-bold">
               Speaking speed · {preferences.rate.toFixed(2)}×
               <input

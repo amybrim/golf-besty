@@ -1,91 +1,129 @@
 /**
- * useTTS — ElevenLabs Text-to-Speech hook
- * Calls the server-side /api/trpc/tts.speak endpoint and plays the returned audio.
- * Falls back to browser speechSynthesis if the API call fails.
+ * Shared Wally speech: Brian online, identified device backup on failure.
+ * The backup remains available for Voice Aid and Medical ID.
  */
-import { useRef, useState, useCallback } from "react";
+import { useRef, useState, useCallback, useEffect } from "react";
 import { trpc } from "@/lib/trpc";
+import { toast } from "sonner";
 
 export function useTTS() {
   const [speaking, setSpeaking] = useState(false);
+  const [voiceSource, setVoiceSource] = useState<"wally" | "device" | null>(
+    null
+  );
   const audioRef = useRef<HTMLAudioElement | null>(null);
+  const urlRef = useRef<string | null>(null);
+  const sequence = useRef(0);
   const speakMutation = trpc.tts.speak.useMutation();
+  const mutationRef = useRef(speakMutation.mutateAsync);
+  mutationRef.current = speakMutation.mutateAsync;
 
-  const stop = useCallback(() => {
-    if (audioRef.current) {
-      audioRef.current.pause();
-      audioRef.current.currentTime = 0;
+  const releaseAudio = useCallback(() => {
+    const audio = audioRef.current;
+    if (audio) {
+      audio.onended = null;
+      audio.onerror = null;
+      audio.pause();
+      audio.removeAttribute("src");
+      audio.load();
       audioRef.current = null;
     }
-    // Also stop any browser TTS fallback
+    if (urlRef.current) {
+      URL.revokeObjectURL(urlRef.current);
+      urlRef.current = null;
+    }
+  }, []);
+
+  const stop = useCallback(() => {
+    sequence.current++;
+    releaseAudio();
     window.speechSynthesis?.cancel();
     setSpeaking(false);
-  }, []);
+    setVoiceSource(null);
+  }, [releaseAudio]);
+  useEffect(
+    () => () => {
+      sequence.current++;
+      releaseAudio();
+      window.speechSynthesis?.cancel();
+    },
+    [releaseAudio]
+  );
 
   const speak = useCallback(
     async (text: string, onEnd?: () => void) => {
       if (!text.trim()) return;
-
-      // Stop any current speech
       stop();
+      const ticket = sequence.current;
       setSpeaking(true);
-
-      try {
-        const result = await speakMutation.mutateAsync({ text });
-        const binary = atob(result.audio);
-        const bytes = new Uint8Array(binary.length);
-        for (let i = 0; i < binary.length; i++) {
-          bytes[i] = binary.charCodeAt(i);
+      setVoiceSource("wally");
+      const finish = () => {
+        if (ticket !== sequence.current) return;
+        releaseAudio();
+        setSpeaking(false);
+        setVoiceSource(null);
+        onEnd?.();
+      };
+      let usedBackup = false;
+      const backup = () => {
+        if (ticket !== sequence.current || usedBackup) return;
+        usedBackup = true;
+        releaseAudio();
+        if (!window.speechSynthesis) {
+          toast.error(
+            "Wally’s voice is unavailable. Your words are still here."
+          );
+          finish();
+          return;
         }
-        const blob = new Blob([bytes], { type: result.mimeType });
-        const url = URL.createObjectURL(blob);
-
+        setVoiceSource("device");
+        toast(
+          "Brian is unavailable. Using your phone’s backup voice, which sounds different.",
+          { duration: 8000 }
+        );
+        const utterance = new SpeechSynthesisUtterance(text);
+        utterance.rate = 0.95;
+        utterance.pitch = 1;
+        utterance.volume = 1;
+        const preferred = window.speechSynthesis
+          .getVoices()
+          .find(
+            v =>
+              v.name.includes("Daniel") ||
+              v.name.includes("Alex") ||
+              v.name.includes("Google UK English Male") ||
+              v.name.includes("Google US English")
+          );
+        if (preferred) utterance.voice = preferred;
+        utterance.onend = finish;
+        utterance.onerror = finish;
+        try {
+          window.speechSynthesis.speak(utterance);
+        } catch {
+          finish();
+        }
+      };
+      try {
+        const result = await mutationRef.current({ text, profile: "wally" });
+        if (ticket !== sequence.current) return;
+        const bytes = Uint8Array.from(atob(result.audio), c => c.charCodeAt(0));
+        const url = URL.createObjectURL(
+          new Blob([bytes], { type: result.mimeType })
+        );
+        urlRef.current = url;
         const audio = new Audio(url);
         audioRef.current = audio;
-
-        audio.onended = () => {
-          URL.revokeObjectURL(url);
-          audioRef.current = null;
-          setSpeaking(false);
-          onEnd?.();
-        };
-
-        audio.onerror = () => {
-          URL.revokeObjectURL(url);
-          audioRef.current = null;
-          setSpeaking(false);
-          onEnd?.();
-          // Fallback to browser TTS
-          browserFallback(text, onEnd);
-        };
-
+        audio.volume = 1;
+        audio.playbackRate = 1;
+        audio.onended = finish;
+        audio.onerror = backup;
         await audio.play();
       } catch {
-        setSpeaking(false);
-        // Fallback to browser TTS if API fails
-        browserFallback(text, onEnd);
+        backup();
       }
     },
-    [speakMutation, stop]
+    [stop, releaseAudio]
   );
 
-  return { speak, stop, speaking };
-}
-
-function browserFallback(text: string, onEnd?: () => void) {
-  if (!window.speechSynthesis) return;
-  const utterance = new SpeechSynthesisUtterance(text);
-  utterance.rate = 0.95;
-  utterance.pitch = 1.0;
-  const voices = window.speechSynthesis.getVoices();
-  const preferred = voices.find(
-    (v) =>
-      v.name.includes("Daniel") ||
-      v.name.includes("Alex") ||
-      v.name.includes("Google UK English Male") ||
-      v.name.includes("Google US English")
-  );
-  if (preferred) utterance.voice = preferred;
-  utterance.onend = () => onEnd?.();
-  window.speechSynthesis.speak(utterance);
+  return { speak, stop, speaking, voiceSource };
 }
