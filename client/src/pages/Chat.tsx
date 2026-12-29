@@ -6,10 +6,14 @@ import { Send, MessageSquare, Flag, Volume2, VolumeX, Mic, MicOff, Zap } from "l
 import { useTTS } from "@/hooks/useTTS";
 import { motion, AnimatePresence } from "framer-motion";
 import { Streamdown } from "streamdown";
+import { loadNotes, NOTEPAD_KEYS } from "@/lib/notepad";
+import { useNotepadVoice } from "@/hooks/useNotepadVoice";
+import { loadPreferences } from "@/lib/notepad";
 
 interface Message {
   role: "user" | "assistant";
   content: string;
+  at?: number;
 }
 
 const STARTER_PROMPTS = [
@@ -77,6 +81,12 @@ export default function Chat() {
   const guestId = useGuestId();
   const { track } = useAnalytics(guestId);
   const [messages, setMessages] = useState<Message[]>([]);
+  const [notepadNotes, setNotepadNotes] = useState(() => loadNotes(NOTEPAD_KEYS.history, 100));
+  const notepadVoice = useNotepadVoice();
+  const displayedMessages = useMemo(() => [
+    ...messages.map((message, index) => ({ ...message, index, noteId: "" })),
+    ...notepadNotes.map(note => ({ role: "user" as const, content: note.text, at: note.at, index: -1, noteId: note.id })),
+  ].sort((a, b) => (a.at ?? 0) - (b.at ?? 0)), [messages, notepadNotes]);
   const [input, setInput] = useState("");
   const [isLoading, setIsLoading] = useState(false);
   const [autoPlay, setAutoPlay] = useState(false);
@@ -94,7 +104,7 @@ export default function Chat() {
     onSuccess: (data) => {
       const newIndex = messages.length + 1; // +1 because user msg was added
       setMessages((prev) => {
-        const updated = [...prev, { role: "assistant" as const, content: data.content }];
+        const updated = [...prev, { role: "assistant" as const, content: data.content, at: Date.now() }];
         setLatestAiIndex(updated.length - 1);
         return updated;
       });
@@ -106,6 +116,7 @@ export default function Chat() {
         {
           role: "assistant",
           content: "Apologies — I lost my train of thought on that one. Try again?",
+          at: Date.now(),
         },
       ]);
       setIsLoading(false);
@@ -115,20 +126,27 @@ export default function Chat() {
   useEffect(() => {
     if (history && history.length > 0 && messages.length === 0) {
       setMessages(
-        history.map((m) => ({ role: m.role as "user" | "assistant", content: m.content }))
+        history.map((m) => ({ role: m.role as "user" | "assistant", content: m.content, at: new Date(m.createdAt).getTime() }))
       );
     }
   }, [history]);
 
   useEffect(() => {
+    const refresh = () => setNotepadNotes(loadNotes(NOTEPAD_KEYS.history, 100));
+    window.addEventListener("wally-notepad-notes", refresh);
+    window.addEventListener("storage", refresh);
+    return () => { window.removeEventListener("wally-notepad-notes", refresh); window.removeEventListener("storage", refresh); };
+  }, []);
+
+  useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: "smooth" });
-  }, [messages, isLoading]);
+  }, [messages, notepadNotes, isLoading]);
 
   const sendMessage = useCallback(
     (text: string) => {
       if (!text.trim() || isLoading) return;
       track("chat_message_sent");
-      const userMsg: Message = { role: "user", content: text };
+      const userMsg: Message = { role: "user", content: text, at: Date.now() };
       setMessages((prev) => [...prev, userMsg]);
       setInput("");
       setIsLoading(true);
@@ -214,7 +232,7 @@ export default function Chat() {
 
       {/* Messages */}
       <div className="flex-1 overflow-y-auto space-y-4 pr-1">
-        {messages.length === 0 && (
+        {displayedMessages.length === 0 && (
           <motion.div
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
@@ -269,9 +287,9 @@ export default function Chat() {
         )}
 
         <AnimatePresence initial={false}>
-          {messages.map((msg, i) => (
+          {displayedMessages.map((msg) => (
             <motion.div
-              key={i}
+              key={msg.noteId || `chat-${msg.index}`}
               initial={{ opacity: 0, y: 8 }}
               animate={{ opacity: 1, y: 0 }}
               transition={{ duration: 0.2 }}
@@ -298,9 +316,14 @@ export default function Chat() {
                 {msg.role === "assistant" && (
                   <SpeakerButton
                     text={msg.content}
-                    autoPlay={autoPlay && i === latestAiIndex}
+                    autoPlay={autoPlay && msg.index === latestAiIndex}
                   />
                 )}
+                {msg.noteId && <button className="mt-2 flex min-h-10 items-center gap-2 rounded-lg border border-border px-3 py-2 text-xs text-green-deep" onClick={() => {
+                  const preferences = loadPreferences();
+                  if (notepadVoice.speaking) notepadVoice.stop();
+                  else void notepadVoice.speak(msg.content, { voice: preferences.voice, rate: preferences.rate });
+                }}><Volume2 size={14} />{notepadVoice.speaking ? "Stop" : "Hear it again"}<span className="text-muted-foreground">· Notepad, on this device</span></button>}
               </div>
             </motion.div>
           ))}

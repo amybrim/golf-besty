@@ -40,7 +40,7 @@ const VOICE_PROFILES: Record<VoiceProfile, {
   },
 };
 
-export async function textToSpeech(text: string, profile: VoiceProfile = "wally"): Promise<Buffer | null> {
+export async function textToSpeech(text: string, profile: VoiceProfile = "wally", signal?: AbortSignal): Promise<Buffer | null> {
   const apiKey = process.env.ELEVENLABS_API_KEY;
   if (!apiKey) {
     console.error("[TTS] ELEVENLABS_API_KEY not set");
@@ -51,6 +51,7 @@ export async function textToSpeech(text: string, profile: VoiceProfile = "wally"
 
   try {
     const res = await fetch(`${ELEVENLABS_API_URL}/${voice.id}`, {
+      signal,
       method: "POST",
       headers: {
         "xi-api-key": apiKey,
@@ -73,6 +74,7 @@ export async function textToSpeech(text: string, profile: VoiceProfile = "wally"
     const arrayBuffer = await res.arrayBuffer();
     return Buffer.from(arrayBuffer);
   } catch (err) {
+    if (signal?.aborted) return null;
     console.error("[TTS] Fetch failed:", err);
     return null;
   }

@@ -43,6 +43,9 @@ import {
 import { fetchGolfNews, getTopStories } from "./golf-news";
 import { textToSpeech } from "./tts";
 import { createRequestLimiter } from "./companionRateLimit";
+import { notepadRouter } from "./notepadRouter";
+import { notepadSpeech } from "./notepadSpeechCache";
+import { createNotepadRateLimiter, enforceNotepadRequestOrigin, getNotepadRequestAddress } from "./notepadRecognition";
 import {
   buildElenaDailyMessageSystemPrompt,
   buildElenaDailyMessageUserPrompt,
@@ -50,6 +53,7 @@ import {
 } from "./elenaDailyMessage";
 
 const companionRequestLimiter = createRequestLimiter();
+const notepadVoiceLimiter = createNotepadRateLimiter();
 
 function getRequestAddress(req: { headers: Record<string, string | string[] | undefined>; socket?: { remoteAddress?: string } }) {
   const forwarded = req.headers["x-forwarded-for"];
@@ -870,12 +874,21 @@ const ttsRouter = router({
     .input(z.object({
       text: z.string().min(1).max(2500),
       profile: z.enum(["wally", "elena"]).default("wally"),
+      source: z.literal("notepad").optional(),
     }))
     .mutation(async ({ input, ctx }) => {
       if (input.profile === "elena") {
         enforceCompanionRequestLimit(ctx.req, "elena-tts", 90, 10 * 60 * 1000);
       }
-      const audio = await textToSpeech(input.text, input.profile);
+      if (input.source === "notepad") {
+        enforceNotepadRequestOrigin(ctx.req);
+        if (!notepadVoiceLimiter.allow(getNotepadRequestAddress(ctx.req))) {
+          throw new TRPCError({ code: "TOO_MANY_REQUESTS", message: "Wally’s voice needs a short rest. Please wait a minute." });
+        }
+      }
+      const audio = input.source === "notepad" && input.profile === "wally"
+        ? await notepadSpeech(input.text, ctx.user ? `user:${ctx.user.id}` : `device:${getNotepadRequestAddress(ctx.req)}`)
+        : await textToSpeech(input.text, input.profile);
       if (!audio) {
         throw new Error("TTS unavailable");
       }
@@ -957,6 +970,7 @@ export const appRouter = router({
   analytics: analyticsRouter,
   tts: ttsRouter,
   companion: companionRouter,
+  notepad: notepadRouter,
 });
 
 export type AppRouter = typeof appRouter;

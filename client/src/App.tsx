@@ -17,6 +17,7 @@ import Trivia from "./pages/Trivia";
 import FamilyDrops from "./pages/FamilyDrops";
 import VoiceAid from "./pages/VoiceAid";
 import AdminAnalytics from "./pages/AdminAnalytics";
+import Notepad from "./pages/Notepad";
 import Layout from "./components/Layout";
 
 function Router() {
@@ -25,6 +26,7 @@ function Router() {
       <Switch>
         <Route path="/" component={Home} />
         <Route path="/chat" component={Chat} />
+        <Route path="/notepad" component={Notepad} />
         <Route path="/showdown" component={Showdown} />
         <Route path="/feed" component={Feed} />
         <Route path="/tournaments" component={Tournaments} />

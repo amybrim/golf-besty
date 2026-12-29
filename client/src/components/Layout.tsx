@@ -13,12 +13,14 @@ import {
   Heart,
   Volume2,
   BarChart2,
+  NotebookPen,
 } from "lucide-react";
 import { useState } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 
 const navItems = [
   { path: "/", label: "Home", icon: Flag },
+  { path: "/notepad", label: "Notepad", icon: NotebookPen },
   { path: "/chat", label: "Talk to Wally", icon: MessageSquare },
   { path: "/showdown", label: "Wally vs Jamie", icon: Target },
   { path: "/feed", label: "The Locker Room", icon: Newspaper },
@@ -36,7 +38,7 @@ export default function Layout({ children }: { children: React.ReactNode }) {
   const [mobileOpen, setMobileOpen] = useState(false);
 
   const Sidebar = () => (
-    <nav className="flex flex-col h-full">
+    <nav className="flex flex-col h-full overflow-y-auto">
       {/* Logo */}
       <div className="px-6 py-8 border-b border-white/10">
         <div className="flex items-center gap-3">
@@ -121,6 +123,8 @@ export default function Layout({ children }: { children: React.ReactNode }) {
         </div>
         <button
           onClick={() => setMobileOpen(!mobileOpen)}
+          aria-label={mobileOpen ? "Close menu" : "Open menu"}
+          aria-expanded={mobileOpen}
           className="text-cream/70 hover:text-cream p-1"
         >
           {mobileOpen ? <X size={22} /> : <Menu size={22} />}
